@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import analysis, config, db, users  # noqa: E402
+from app import analysis, config, db, pagehelp, users  # noqa: E402
 
 _icon = config.branding_file(config.BRAND_ICON)
 st.set_page_config(page_title=config.BRAND_NAME, page_icon=str(_icon) if _icon else (config.BRAND_ICON or None), layout="wide")
@@ -97,6 +97,12 @@ if not sign_in():
 
 
 # ------------------------------------------------------------------ helpers --
+def page_help(text):
+    """A closed box under the page title explaining what the data includes and leaves out."""
+    with st.expander("ℹ️ About this page: what's included, and what isn't"):
+        st.markdown(text)
+
+
 def money(v):
     return "" if pd.isna(v) else (f"-${abs(v):,.2f}" if v < 0 else f"${v:,.2f}")
 
@@ -152,6 +158,7 @@ if not last_ok:
 if page == f"{FLEX} changes":
     df, info = analysis.flex_changes(con)
     st.title(f"{FLEX} changes since the last bill")
+    page_help(pagehelp.flex_changes())
     if df.empty:
         st.success(f"Every {FLEX} quantity matches the last usage report.")
         st.stop()
@@ -189,6 +196,7 @@ elif page == "Firewalls":
     with tab_checks:
         df, info = analysis.firewall_exceptions(con)
         st.subheader("Firewall licensing checks")
+        page_help(pagehelp.firewall_checks())
         st.caption(f"Firewall serials on the {month_label(info['month']) if info.get('month') else 'latest'} usage report, "
                    f"matched to Central and to each unit's licenses as of **{info.get('snapshot')}**. "
                    "HA standby units are treated as covered when their primary is licensed.")
@@ -208,6 +216,7 @@ elif page == "Firewalls":
     with tab_renew:
         rdf, rinfo = analysis.firewall_renewals(con)
         st.subheader("Firewall term license renewals")
+        page_help(pagehelp.firewall_renewals())
         w, hide = config.FIREWALL_RENEWAL_WINDOW_DAYS, config.FIREWALL_EXPIRED_HIDE_DAYS
         st.caption(f"Term subscriptions as of **{rinfo.get('snapshot')}**, one row per firewall (HA pairs as one row), "
                    f"showing the subscription that ends first. Base licenses are ignored. Left off: firewalls whose "
@@ -249,6 +258,7 @@ elif page == "Firewalls":
 # ------------------------------------------------------------------- Trends --
 elif page == "Trends":
     st.title("Billing trend")
+    page_help(pagehelp.trends())
     available = len(analysis.billing_months(con))
     options = [n for n in (3, 6, 12, 24) if n <= max(available, 3)]
     n = st.segmented_control("Period", options, default=options[0], format_func=lambda x: f"{x} months") or options[0]
@@ -333,6 +343,7 @@ elif page == "Trends":
 # -------------------------------------------------------------- Data status --
 else:
     st.title("Data status")
+    page_help(pagehelp.data_status())
     runs = pd.read_sql("SELECT started_at, finished_at, status, message FROM runs ORDER BY id DESC LIMIT 30", con)
     st.subheader("Recent data collections")
     st.dataframe(runs, hide_index=True, width="stretch")
