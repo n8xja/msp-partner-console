@@ -184,23 +184,67 @@ if page == f"{FLEX} changes":
 
 # ---------------------------------------------------------------- Firewalls --
 elif page == "Firewalls":
-    df, info = analysis.firewall_exceptions(con)
-    st.title("Firewall licensing checks")
-    st.caption(f"Firewall serials on the {month_label(info['month']) if info.get('month') else 'latest'} usage report, "
-               f"matched to Central and to each unit's licenses as of **{info.get('snapshot')}**. "
-               "HA standby units are treated as covered when their primary is licensed.")
-    if df.empty:
-        st.success("No firewall licensing issues found.")
-        st.stop()
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Firewall billing on last report", money(info["firewall_billing"]))
-    c2.metric("Paying twice", money(df.loc[df["Issue"] == "Paying twice", "Billed ($/mo)"].sum()))
-    c3.metric("Billed while offline", money(df.loc[df["Issue"] == "Billed while offline", "Billed ($/mo)"].sum()))
-    c4.metric(f"{FLEX} firewalls with no protection", int(((df["Issue"] == "No protection") & (df["Customer type"] == FLEX)).sum()))
-    issues = st.multiselect("Issue", list(dict.fromkeys(df["Issue"])), default=None)
-    v = df[df["Issue"].isin(issues)] if issues else df
-    st.dataframe(v.style.format({"Billed ($/mo)": money}), hide_index=True, width="stretch", height=600)
-    st.download_button("Download as CSV", safe_csv(v), f"firewalls-{info['snapshot']}.csv", "text/csv")
+    tab_checks, tab_renew = st.tabs(["Licensing checks", "Renewals"])
+
+    with tab_checks:
+        df, info = analysis.firewall_exceptions(con)
+        st.subheader("Firewall licensing checks")
+        st.caption(f"Firewall serials on the {month_label(info['month']) if info.get('month') else 'latest'} usage report, "
+                   f"matched to Central and to each unit's licenses as of **{info.get('snapshot')}**. "
+                   "HA standby units are treated as covered when their primary is licensed.")
+        if df.empty:
+            st.success("No firewall licensing issues found.")
+        else:
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Firewall billing on last report", money(info["firewall_billing"]))
+            c2.metric("Paying twice", money(df.loc[df["Issue"] == "Paying twice", "Billed ($/mo)"].sum()))
+            c3.metric("Billed while offline", money(df.loc[df["Issue"] == "Billed while offline", "Billed ($/mo)"].sum()))
+            c4.metric(f"{FLEX} firewalls with no protection", int(((df["Issue"] == "No protection") & (df["Customer type"] == FLEX)).sum()))
+            issues = st.multiselect("Issue", list(dict.fromkeys(df["Issue"])), default=None)
+            v = df[df["Issue"].isin(issues)] if issues else df
+            st.dataframe(v.style.format({"Billed ($/mo)": money}), hide_index=True, width="stretch", height=600)
+            st.download_button("Download as CSV", safe_csv(v), f"firewalls-{info['snapshot']}.csv", "text/csv")
+
+    with tab_renew:
+        rdf, rinfo = analysis.firewall_renewals(con)
+        st.subheader("Firewall term license renewals")
+        w, hide = config.FIREWALL_RENEWAL_WINDOW_DAYS, config.FIREWALL_EXPIRED_HIDE_DAYS
+        st.caption(f"Term subscriptions as of **{rinfo.get('snapshot')}**, one row per firewall (HA pairs as one row), "
+                   f"showing the subscription that ends first. Base licenses are ignored. Left off: firewalls whose "
+                   f"term ended more than {hide} days ago, that moved to {FLEX} after it ended, or that haven't "
+                   f"reported to Central for over {config.FIREWALL_STALE_DAYS} days.")
+        if rdf.empty:
+            st.success("No firewall term subscriptions to show.")
+        else:
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Expired (recently)", int((rdf["Status"] == "Expired").sum()))
+            c2.metric("Due within 30 days", int((rdf["Status"] == "Due within 30 days").sum()))
+            c3.metric("Due in 31-60 days", int((rdf["Status"] == "Due in 31-60 days").sum()))
+            c4.metric(f"Due within {w} days", int(((rdf["Days left"] >= 0) & (rdf["Days left"] <= w)).sum()))
+            f1, f2 = st.columns([3, 1])
+            types = f1.multiselect("Customer type", sorted(rdf["Customer type"].unique()), default=None,
+                                   key="renew_types", placeholder="All customer types")
+            later = f2.checkbox(f"Show beyond {w} days", key="renew_later")
+            v = rdf
+            if types:
+                v = v[v["Customer type"].isin(types)]
+            if not later:
+                v = v[v["Status"] != "Later"]
+            if v.empty:
+                st.info("Nothing in this view. Tick the box to include later renewals, or change the filter.")
+            else:
+                def shade(row):
+                    c = {"Expired": "rgba(220,50,50,.18)", "Due within 30 days": "rgba(240,150,0,.18)"}.get(row["Status"], "")
+                    return [f"background-color: {c}" if c else ""] * len(row)
+                st.dataframe(v.style.apply(shade, axis=1), hide_index=True, width="stretch", height=600)
+                st.download_button("Download as CSV", safe_csv(v), f"firewall-renewals-{rinfo['snapshot']}.csv",
+                                   "text/csv", key="renew_csv")
+            with st.expander("What was left off, and how licenses were read"):
+                st.write(f"- Term ended more than {hide} days ago: **{rinfo['hidden_old']}**")
+                st.write(f"- Moved to {FLEX} after the term ended: **{rinfo['hidden_flex']}**")
+                st.write(f"- Not reporting to Central for over {config.FIREWALL_STALE_DAYS} days: **{rinfo['hidden_offline']}**")
+                st.write("Licenses treated as the base license (ignored): " +
+                         (", ".join(rinfo["base_names"]) if rinfo["base_names"] else "none found"))
 
 # ------------------------------------------------------------------- Trends --
 elif page == "Trends":

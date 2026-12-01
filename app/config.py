@@ -30,6 +30,8 @@ SOPHOS_CLIENT_SECRET = _env("SOPHOS_CLIENT_SECRET")
 COLLECT_HOUR = int(_env("COLLECT_HOUR", "6"))          # 0-23, server local time (TZ)
 RETENTION_MONTHS = int(_env("RETENTION_MONTHS", "24"))
 FIREWALL_STALE_DAYS = int(_env("FIREWALL_STALE_DAYS", "35"))
+FIREWALL_RENEWAL_WINDOW_DAYS = int(_env("FIREWALL_RENEWAL_WINDOW_DAYS", "90"))
+FIREWALL_EXPIRED_HIDE_DAYS = int(_env("FIREWALL_EXPIRED_HIDE_DAYS", "60"))
 
 # Day of the month your distributor (or Sophos) counts MSP Flex usage.
 BILLING_DAY = int(_env("BILLING_DAY", "22"))

@@ -11,7 +11,7 @@ This guide is written for someone who has never used Docker or Linux before. Go 
 A small website that runs on your Linux server. Every morning it downloads your license counts and billing reports from Sophos and shows you:
 
 - **Flex changes:** which customers are using more or fewer licenses than you were last billed for, so you can adjust their invoices before your distributor's billing day.
-- **Firewalls:** firewall licensing problems (paying twice, billed while offline, no protection).
+- **Firewalls:** firewall licensing problems (paying twice, billed while offline, no protection), and a Renewals tab showing term licenses that are expiring or recently expired.
 - **Trends:** how your bill has grown or shrunk over 3, 6, 12 or 24 months.
 
 It runs in **Docker**, which keeps the website in its own sealed box on the server, so it doesn't interfere with anything else.

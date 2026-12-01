@@ -13,7 +13,7 @@ It reads your partner account through the Sophos Central API (**read-only**), ke
 | Page | What you get |
 |---|---|
 | **Flex changes** | The latest monthly usage report compared with today's live license counts, per customer and product, with the monthly dollar impact. Use it before your distributor's billing day to adjust customer invoices. Covers per-user/server products and firewall subscriptions (matched by serial number). |
-| **Firewalls** | Firewall licensing exceptions: a Flex subscription alongside an active term license (paying twice), billed while offline, connected with no protection, stale Flex subscriptions, billed but not managed in Central. HA standby units count as covered when their primary is licensed. |
+| **Firewalls** | Firewall licensing exceptions: a Flex subscription alongside an active term license (paying twice), billed while offline, connected with no protection, stale Flex subscriptions, billed but not managed in Central. HA standby units count as covered when their primary is licensed. A **Renewals** tab lists firewall term subscriptions by end date (expired recently, due within 30, 60 and 90 days), one row per firewall or HA pair, with a CSV download. |
 | **Trends** | Monthly billing by product line and by customer over 3, 6, 12 or 24 months, with growth in green and loss in red. Optional call-outs for groups of related tenants, each with a per-tenant breakout and a **license-counts table with no prices**, both downloadable as CSV (the cost-free one is safe to send to the customer). Product renames (e.g. MDR Complete → MDR Plus) are shown as moves, not as a loss plus a gain. |
 | **Data status** | Collection history and the monthly reports stored. |
 
@@ -44,6 +44,8 @@ Sophos API calls used (all read-only): `whoami`, `partner/v1/tenants`, `partner/
 
 - Prices come from the Sophos usage report (Sophos's price to you, not your price to customers). A product that wasn't on the last report uses the typical price other customers pay for it, and is labeled as an estimate.
 - A firewall that hasn't reported to Sophos for `FIREWALL_STALE_DAYS` (default 35) is counted as not live. Sophos may keep billing a unit for a few weeks after it stops reporting, so these are marked "may drop off the next bill".
+- Firewall base licenses (included with every term or Flex firewall) are ignored when deciding whether a firewall is protected or due for renewal.
+- The Renewals tab leaves off firewalls whose last term subscription ended more than `FIREWALL_EXPIRED_HIDE_DAYS` (default 60) days ago, firewalls that moved to Flex after their term ended, and firewalls that haven't reported for `FIREWALL_STALE_DAYS`. Renewals beyond `FIREWALL_RENEWAL_WINDOW_DAYS` (default 90) are hidden until you tick "Show beyond 90 days".
 - Firewall serials are matched regardless of letter case.
 - The dashboard is a planning aid. Always check the official usage report before invoicing.
 

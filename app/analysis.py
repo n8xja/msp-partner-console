@@ -45,6 +45,26 @@ def fw_base(code):
     return re.sub(r"-USAUSD-.*$", "", code or "").upper()
 
 
+def fw_is_base(lic, serial, model):
+    """The firewall base license (included with every term or Flex firewall).
+    Sophos shows it with the firewall model as its name and the serial as its license ID."""
+    if lic.get("perpetual"):
+        return True
+    if str(lic.get("licenseIdentifier") or "").upper() == (serial or "").upper() != "":
+        return True
+    prod = lic.get("product") or {}
+    name, code = (prod.get("name") or "").strip(), (prod.get("code") or "").strip()
+    m = (model or "").split("_")[0].strip().upper()
+    if m and name.upper() == m:
+        return True
+    return bool(re.search(r"\bbase\b", f"{name} {code}", re.I))
+
+
+def fw_lic_name(lic):
+    prod = lic.get("product") or {}
+    return re.sub(r" - (MSP|USAUSD).*$", "", prod.get("name") or prod.get("code") or "Subscription").strip()
+
+
 def short_product(d):
     d = re.sub(r" - (MSP|USAUSD).*$", "", d or "")
     for a, b in [("Sophos ", ""), ("SF SW/Virtual ", "Virtual FW "), (" - UP TO ", " "), (" & UNL RAM", ""),
@@ -187,7 +207,9 @@ def firewall_exceptions(con):
                 billed[l["serial"]].append(dict(l))
 
     def lic_state(s):
-        ls = json.loads((fwl.get(s) or {}).get("licenses_json") or "[]")
+        L0 = fwl.get(s) or {}
+        model = L0.get("model") or (inv.get(s) or {}).get("model")
+        ls = [l for l in json.loads(L0.get("licenses_json") or "[]") if not fw_is_base(l, s, model)]
         usage = [l for l in ls if l.get("type") == "usage"]
         term = [l for l in ls if l.get("type") == "term" and (l.get("endDate") or "") >= today]
         trial = [l for l in ls if l.get("type") == "trial" and (l.get("endDate") or "") >= today]
@@ -253,6 +275,124 @@ def firewall_exceptions(con):
     if months:
         total = sum(sum(b["quantity"] * b["unit_price"] for b in v) for v in billed.values())
     return df, {"snapshot": snap, "month": months[-1] if months else None, "firewall_billing": total}
+
+
+# ------------------------------------------------------ Firewall renewals --
+def renewal_band(days):
+    w = config.FIREWALL_RENEWAL_WINDOW_DAYS
+    if days < 0:
+        return "Expired"
+    if days <= 30:
+        return "Due within 30 days"
+    if days <= 60:
+        return "Due in 31-60 days"
+    if days <= w:
+        return f"Due in 61-{w} days" if w > 60 else "Later"
+    return "Later"
+
+
+def firewall_renewals(con):
+    """One row per firewall (one per HA pair) with term subscriptions, showing the earliest
+    upcoming end date. Base licenses are ignored. Firewalls that stopped reporting more than
+    FIREWALL_STALE_DAYS ago, whose last term subscription ended more than
+    FIREWALL_EXPIRED_HIDE_DAYS ago, or that moved to Flex after their term ran out, are left off."""
+    snap = latest_fw_snapshot(con)
+    if not snap:
+        return pd.DataFrame(), {}
+    snap_day = dt.date.fromisoformat(snap)
+    tn = tenants(con)
+    inv = {r["serial"]: dict(r) for r in con.execute("SELECT * FROM fw_inventory WHERE snap_date=?", (snap,))}
+    fwl = {r["serial"]: dict(r) for r in con.execute("SELECT * FROM fw_licenses WHERE snap_date=?", (snap,))}
+    stats = {"snapshot": snap, "base_names": set(), "hidden_offline": 0, "hidden_old": 0, "hidden_flex": 0}
+
+    def day(v):
+        try:
+            return dt.date.fromisoformat((v or "")[:10])
+        except ValueError:
+            return None
+
+    # Licenses per serial, split into term subscriptions and active Flex (usage) ones
+    term, flex, last_seen = {}, {}, {}
+    for s in set(fwl) | set(inv):
+        L = fwl.get(s) or {}
+        model = L.get("model") or (inv.get(s) or {}).get("model")
+        subs, usage = [], False
+        for lic in json.loads(L.get("licenses_json") or "[]"):
+            if fw_is_base(lic, s, model):
+                stats["base_names"].add((lic.get("product") or {}).get("name") or (lic.get("product") or {}).get("code") or "?")
+                continue
+            if lic.get("type") == "usage":
+                usage = True
+            elif lic.get("type") == "term" and day(lic.get("endDate")):
+                subs.append((day(lic["endDate"]), fw_lic_name(lic)))
+        term[s], flex[s] = subs, usage
+        ls = L.get("last_seen")
+        last_seen[s] = dt.datetime.fromisoformat(ls.replace("Z", "+00:00")).date() if ls else None
+
+    # Group HA pairs so each pair is one row
+    groups, seen = [], set()
+    for s in sorted(term):
+        if s in seen:
+            continue
+        g = [s] + [p for p in json.loads((inv.get(s) or {}).get("cluster_peers") or "[]") if p and p != s]
+        g = [x for x in dict.fromkeys(g)]
+        seen.update(g)
+        groups.append(g)
+
+    rows = []
+    for g in groups:
+        subs = [x for s in g for x in term.get(s, [])]
+        if not subs:
+            continue
+        seen_days = [last_seen.get(s) for s in g if last_seen.get(s)]
+        last = max(seen_days) if seen_days else None
+        if last is None or (snap_day - last).days > config.FIREWALL_STALE_DAYS:
+            stats["hidden_offline"] += 1
+            continue
+        active = sorted(x for x in subs if x[0] >= snap_day)
+        if active:
+            end, name = active[0]
+            others = active[1:]
+        else:
+            end, name = max(subs)
+            others = []
+            if (snap_day - end).days > config.FIREWALL_EXPIRED_HIDE_DAYS:
+                stats["hidden_old"] += 1
+                continue
+            if any(flex.get(s) for s in g):
+                stats["hidden_flex"] += 1
+                continue
+        days = (end - snap_day).days
+        primary = next((s for s in g if (inv.get(s) or {}).get("cluster_status") == "primary"), g[0])
+        f = inv.get(primary) or {}
+        tid = f.get("tenant_id") or next((fwl[s]["tenant_id"] for s in g if s in fwl and fwl[s].get("tenant_id")), None)
+        model = ((fwl.get(primary) or {}).get("model") or f.get("model") or "").split("_")[0]
+        is_ha = len(g) > 1 and any(s in inv for s in g[1:])
+        others_txt = "; ".join(f"{n} ({e:%Y-%m-%d})" for e, n in dict.fromkeys(others))
+        note = ""
+        if active and any(flex.get(s) for s in g):
+            note = f"Also has a {config.LABEL_FLEX} subscription; see Paying twice on the checks tab."
+        rows.append({
+            "Status": renewal_band(days),
+            "Customer": customer_name(tn, tid, "(unassigned)"),
+            "Customer type": customer_type(tn, tid) if tid in tn else "Unassigned",
+            "Hostname": f.get("hostname") or "",
+            "Model": model,
+            "Serial": " + ".join(g) if is_ha else g[0],
+            "HA": "HA pair" if is_ha else "",
+            "Ends": end.isoformat(),
+            "Days left": days,
+            "Subscription": name,
+            "Other subscriptions": others_txt,
+            "Connected": {True: "Yes", False: "No"}.get(bool(f["connected"]) if f else None, "—"),
+            "Last seen": str(last),
+            "Note": note,
+        })
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        df = df.sort_values(["Days left", "Customer", "Hostname"]).reset_index(drop=True)
+    stats["base_names"] = sorted(stats["base_names"])
+    return df, stats
 
 
 # ------------------------------------------------------------------ Trends --
