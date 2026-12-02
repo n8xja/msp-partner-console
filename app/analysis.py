@@ -47,10 +47,14 @@ def fw_base(code):
 
 def fw_is_base(lic, serial, model):
     """The firewall base license (included with every term or Flex firewall).
-    Sophos shows it with the firewall model as its name and the serial as its license ID."""
+
+    Sophos names it after the firewall model. A Flex (usage) license is never treated as the
+    base license, and a matching license ID alone is not enough, because subscriptions can
+    carry the firewall's serial as their ID too (virtual firewalls especially).
+    """
+    if lic.get("type") == "usage":
+        return False
     if lic.get("perpetual"):
-        return True
-    if str(lic.get("licenseIdentifier") or "").upper() == (serial or "").upper() != "":
         return True
     prod = lic.get("product") or {}
     name, code = (prod.get("name") or "").strip(), (prod.get("code") or "").strip()

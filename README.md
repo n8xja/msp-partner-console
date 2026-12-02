@@ -17,6 +17,8 @@ It reads your partner account through the Sophos Central API (**read-only**), ke
 | **Trends** | Monthly billing by product line and by customer over 3, 6, 12 or 24 months, with growth in green and loss in red. Optional call-outs for groups of related tenants, each with a per-tenant breakout and a **license-counts table with no prices**, both downloadable as CSV (the cost-free one is safe to send to the customer). Product renames (e.g. MDR Complete → MDR Plus) are shown as moves, not as a loss plus a gain. |
 | **Data status** | Collection history and the monthly reports stored. |
 
+To see everything the console has stored about one firewall (its Central record, every license exactly as Sophos sent it, which license is treated as the base license, and its usage-report lines), run `bash show-firewall.sh SERIAL` on the server.
+
 Every page has an **About this page** box under its title explaining what the data includes and, just as important, what it leaves out (for example, firewalls whose term ended more than 60 days ago). The text follows your `.env` settings, so the numbers it quotes are always the ones in use.
 
 Everything can be renamed and branded (dashboard name, company name, logo, icon, accent colour, light or dark mode, footer, labels) from one settings file. See **[CUSTOMIZING.md](CUSTOMIZING.md)**.
