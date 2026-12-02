@@ -87,6 +87,8 @@ Sophos tenants are billed one of three ways. You can rename how each appears on 
 | `FIREWALL_STALE_DAYS` | Days a firewall can go without reporting to Sophos before it stops counting as live (also drops it from the Renewals tab) | `35` |
 | `FIREWALL_RENEWAL_WINDOW_DAYS` | How many days ahead the Renewals tab looks by default | `90` |
 | `FIREWALL_EXPIRED_HIDE_DAYS` | Days after a firewall's term license ends before it drops off the Renewals tab | `60` |
+| `LICENSE_RENEWAL_WINDOW_DAYS` | How many days ahead the License renewals page looks by default | `90` |
+| `LICENSE_EXPIRED_HIDE_DAYS` | Days after a term license ends before it drops off the License renewals page | `60` |
 
 **Example of groups:** if you manage many small tenants named `Acme: Branch A`, `Acme: Branch B` and so on, and others named `Contoso - North` and `Contoso - South`:
 

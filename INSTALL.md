@@ -12,6 +12,7 @@ A small website that runs on your Linux server. Every morning it downloads your 
 
 - **Flex changes:** which customers are using more or fewer licenses than you were last billed for, so you can adjust their invoices before your distributor's billing day.
 - **Firewalls:** firewall licensing problems (paying twice, billed while offline, no protection), and a Renewals tab showing term licenses that are expiring or recently expired.
+- **License renewals:** the same for term licenses on everything other than firewalls, one row per customer per product.
 - **Trends:** how your bill has grown or shrunk over 3, 6, 12 or 24 months.
 
 It runs in **Docker**, which keeps the website in its own sealed box on the server, so it doesn't interfere with anything else.

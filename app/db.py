@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS fw_licenses (
     licenses_json TEXT,
     PRIMARY KEY (snap_date, serial)
 );
+CREATE TABLE IF NOT EXISTS tenant_license_items (
+    snap_date TEXT, tenant_id TEXT, licenses_json TEXT,
+    PRIMARY KEY (snap_date, tenant_id)
+);
 CREATE INDEX IF NOT EXISTS ix_ls_date ON license_snapshots(snap_date);
 CREATE INDEX IF NOT EXISTS ix_bl_month ON billing_lines(month);
 """

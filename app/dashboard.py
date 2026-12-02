@@ -126,7 +126,7 @@ with st.sidebar:
     if config.BRAND_ORG:
         st.markdown(f"### {config.BRAND_ORG}")
     st.markdown(f"Signed in as **{st.session_state.user}**")
-    page = st.radio("Page", [f"{FLEX} changes", "Firewalls", "Trends", "Data status"], label_visibility="collapsed")
+    page = st.radio("Page", [f"{FLEX} changes", "Firewalls", "License renewals", "Trends", "Data status"], label_visibility="collapsed")
     st.divider()
     if last_ok:
         st.caption(f"Data last collected {last_ok['finished_at'].replace('T', ' ')}")
@@ -254,6 +254,58 @@ elif page == "Firewalls":
                 st.write(f"- Not reporting to Central for over {config.FIREWALL_STALE_DAYS} days: **{rinfo['hidden_offline']}**")
                 st.write("Licenses treated as the base license (ignored): " +
                          (", ".join(rinfo["base_names"]) if rinfo["base_names"] else "none found"))
+
+# --------------------------------------------------------- License renewals --
+elif page == "License renewals":
+    st.title("Term license renewals")
+    page_help(pagehelp.license_renewals())
+    ldf, linfo = analysis.license_renewals(con)
+    w, hide = config.LICENSE_RENEWAL_WINDOW_DAYS, config.LICENSE_EXPIRED_HIDE_DAYS
+    if ldf.empty:
+        if not linfo:
+            st.info("No license end dates collected yet. They're collected from the first data collection after "
+                    "this page was installed: click **Collect fresh data now** on the Data status page, or wait "
+                    "for the next daily collection.")
+        else:
+            st.success("No term licenses to show.")
+        st.stop()
+    st.caption(f"Term licenses as of **{linfo['snapshot']}**, one row per customer per product. Firewalls are on the "
+               f"Firewalls page. Left off: licenses that ended more than {hide} days ago, and expired licenses for "
+               f"customers now billed monthly ({FLEX}).")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Expired (recently)", int((ldf["Status"] == "Expired").sum()))
+    c2.metric("Due within 30 days", int((ldf["Status"] == "Due within 30 days").sum()))
+    c3.metric("Due in 31-60 days", int((ldf["Status"] == "Due in 31-60 days").sum()))
+    c4.metric(f"Due within {w} days", int(((ldf["Days left"] >= 0) & (ldf["Days left"] <= w)).sum()))
+    f1, f2, f3 = st.columns([2, 2, 1])
+    custs = f1.multiselect("Customer", sorted(ldf["Customer"].unique()), default=None, key="lr_cust",
+                           placeholder="All customers")
+    types = f2.multiselect("Customer type", sorted(ldf["Customer type"].unique()), default=None, key="lr_types",
+                           placeholder="All customer types")
+    later = f3.checkbox(f"Show beyond {w} days", key="lr_later")
+    v = ldf
+    if custs:
+        v = v[v["Customer"].isin(custs)]
+    if types:
+        v = v[v["Customer type"].isin(types)]
+    if not later:
+        v = v[v["Status"] != "Later"]
+    if v.empty:
+        st.info("Nothing in this view. Tick the box to include later renewals, or change the filters.")
+    else:
+        def shade(row):
+            c = {"Expired": "rgba(220,50,50,.18)", "Due within 30 days": "rgba(240,150,0,.18)"}.get(row["Status"], "")
+            return [f"background-color: {c}" if c else ""] * len(row)
+        st.dataframe(v.style.apply(shade, axis=1), hide_index=True, width="stretch", height=600)
+        st.download_button("Download as CSV", safe_csv(v), f"license-renewals-{linfo['snapshot']}.csv", "text/csv",
+                           key="lr_csv")
+    with st.expander("What was left off, and how licenses were read"):
+        st.write(f"- Ended more than {hide} days ago: **{linfo['hidden_old']}**")
+        st.write(f"- Expired, customer now billed monthly ({FLEX}): **{linfo['hidden_flex']}**")
+        st.write(f"- {FLEX} (monthly) licenses, which don't expire: **{linfo['flex_skipped']}**")
+        st.write(f"- Term licenses with no end date: **{linfo['no_date']}**")
+        st.write("Treated as firewall products (they're on the Firewalls page): " +
+                 (", ".join(linfo["firewall_products"]) if linfo["firewall_products"] else "none found"))
 
 # ------------------------------------------------------------------- Trends --
 elif page == "Trends":

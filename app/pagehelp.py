@@ -117,6 +117,38 @@ were treated as base licenses.
 """
 
 
+def license_renewals():
+    w, hide = config.LICENSE_RENEWAL_WINDOW_DAYS, config.LICENSE_EXPIRED_HIDE_DAYS
+    return f"""
+**What this page shows**
+
+**Term** licenses for everything except firewalls (endpoint, server, email, MDR and so on), so you can quote renewals in time.
+
+- **One row per customer per product.** The row shows the end date of the license that ends first.
+- If a customer has more than one current license for the same product, the later ones are listed in **Note**.
+- If a license has been **renewed**, the new end date is used and the old expired one is ignored.
+- **Licensed** is the quantity on the license. **In use** is Sophos's current count of what's using it, which helps
+  size the renewal.
+- Rows are grouped by status: expired, due within 30 days, due in 31–60 days, due within {w} days.
+
+**Customer type and license type are separate**
+
+- **Customer type** is how the customer's tenant is billed.
+- This page lists only **term** licenses, whatever the customer type. A {FLEX} customer can still hold term licenses.
+
+**What's not included**
+
+- **Firewall** licenses. They're on the Firewalls page, Renewals tab. The expander at the bottom shows which products
+  were treated as firewall products.
+- **{FLEX}** (monthly) licenses, which don't expire, and **trial** licenses.
+- Licenses that ended **more than {hide} days ago** (`LICENSE_EXPIRED_HIDE_DAYS`).
+- Expired licenses for customers who are **now billed monthly ({FLEX})**. They're assumed to have moved to {FLEX}.
+- Renewals more than **{w} days** away (`LICENSE_RENEWAL_WINDOW_DAYS`), until you tick "Show beyond {w} days".
+- Tenants Sophos wouldn't let the console read on the latest collection (see Data status).
+- Anything before this page was installed. End dates are collected from then on.
+"""
+
+
 def trends():
     groups = ", ".join(config.GROUP_PREFIXES)
     g = (f"\n**Group call-outs ({groups})**\n\n"

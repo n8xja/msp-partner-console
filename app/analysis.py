@@ -297,8 +297,8 @@ def firewall_exceptions(con):
 
 
 # ------------------------------------------------------ Firewall renewals --
-def renewal_band(days):
-    w = config.FIREWALL_RENEWAL_WINDOW_DAYS
+def renewal_band(days, window=None):
+    w = window or config.FIREWALL_RENEWAL_WINDOW_DAYS
     if days < 0:
         return "Expired"
     if days <= 30:
@@ -411,6 +411,93 @@ def firewall_renewals(con):
     if not df.empty:
         df = df.sort_values(["Days left", "Customer", "Hostname"]).reset_index(drop=True)
     stats["base_names"] = sorted(stats["base_names"])
+    return df, stats
+
+
+# ------------------------------------------------------- License renewals --
+FIREWALL_PRODUCT = re.compile(r"firewall|\bxgs?\b|\bsfv|\bxstream|network protection|web server protection|"
+                              r"\bsd-?red\b|\bred ?\d|wireless protection", re.I)
+
+
+def _day(v):
+    try:
+        return dt.date.fromisoformat((v or "")[:10])
+    except ValueError:
+        return None
+
+
+def license_renewals(con):
+    """Term licenses other than firewalls: one row per customer per product, showing the end date
+    of the license that ends first, the quantity licensed and the number in use. A renewed license
+    replaces the expired one. Products whose last term license ended more than
+    LICENSE_EXPIRED_HIDE_DAYS ago, or whose customer is now billed monthly (Flex), are left off."""
+    row = con.execute("SELECT MAX(snap_date) d FROM tenant_license_items").fetchone()
+    snap = row["d"] if row else None
+    if not snap:
+        return pd.DataFrame(), {}
+    snap_day = dt.date.fromisoformat(snap)
+    w, hide = config.LICENSE_RENEWAL_WINDOW_DAYS, config.LICENSE_EXPIRED_HIDE_DAYS
+    tn = tenants(con)
+    fw_serials = {r["serial"] for r in con.execute(
+        "SELECT serial FROM fw_licenses UNION SELECT serial FROM fw_inventory")}
+    stats = {"snapshot": snap, "firewall_products": set(), "hidden_old": 0, "hidden_flex": 0,
+             "flex_skipped": 0, "no_date": 0}
+    rows = []
+    for t in con.execute("SELECT tenant_id, licenses_json FROM tenant_license_items WHERE snap_date=?", (snap,)):
+        tid = t["tenant_id"]
+        by_product = defaultdict(list)
+        for lic in json.loads(t["licenses_json"] or "[]"):
+            prod = lic.get("product") or {}
+            name = " ".join((prod.get("name") or prod.get("code") or "Unknown product").split())
+            if lic.get("type") != "term":
+                stats["flex_skipped"] += lic.get("type") == "usage"
+                continue
+            if (str(lic.get("licenseIdentifier") or "").upper() in fw_serials
+                    or FIREWALL_PRODUCT.search(f"{name} {prod.get('code') or ''}")):
+                stats["firewall_products"].add(name)
+                continue
+            end = _day(lic.get("endDate"))
+            if not end:
+                stats["no_date"] += 1
+                continue
+            qty = "Unlimited" if lic.get("unlimited") else lic.get("quantity")
+            used = ((lic.get("usage") or {}).get("current") or {}).get("count")
+            by_product[prod.get("code") or name].append((end, name, qty, used))
+        for items in by_product.values():
+            active = sorted((x for x in items if x[0] >= snap_day), key=lambda x: x[0])
+            note = ""
+            if active:
+                end, name, qty, _ = active[0]
+                later = active[1:]
+                if later:
+                    note = "Also: " + "; ".join(f"{q if q is not None else '?'} to {e:%Y-%m-%d}" for e, _, q, _ in later)
+                used_vals = [u for _, _, _, u in active if u is not None]
+            else:
+                end, name, qty, u = max(items, key=lambda x: x[0])
+                if (snap_day - end).days > hide:
+                    stats["hidden_old"] += 1
+                    continue
+                if (tn.get(tid) or {}).get("billing_type") == "usage":
+                    stats["hidden_flex"] += 1
+                    continue
+                used_vals = [u] if u is not None else []
+            days = (end - snap_day).days
+            rows.append({
+                "Status": renewal_band(days, w),
+                "Customer": customer_name(tn, tid, "(unknown tenant)"),
+                "Customer type": customer_type(tn, tid) if tid in tn else "Unknown",
+                "Product": name,
+                "Ends": end.isoformat(),
+                "Days left": days,
+                "Licensed": qty if isinstance(qty, str) else (str(int(qty)) if qty is not None else ""),
+                "In use": max(used_vals) if used_vals else None,
+                "Note": note,
+            })
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        df = df.sort_values(["Days left", "Customer", "Product"]).reset_index(drop=True)
+        df["In use"] = df["In use"].astype("Int64")
+    stats["firewall_products"] = sorted(stats["firewall_products"])
     return df, stats
 
 

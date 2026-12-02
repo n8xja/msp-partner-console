@@ -52,6 +52,7 @@ def collect(api=None, full_billing=False):
 
         # 2. Live license counts per tenant
         con.execute("DELETE FROM license_snapshots WHERE snap_date=?", (today,))
+        con.execute("DELETE FROM tenant_license_items WHERE snap_date=?", (today,))
         n = 0
         skipped = []
         for t in tenants:
@@ -59,6 +60,7 @@ def collect(api=None, full_billing=False):
                 tlic = api.tenant_licenses(t["id"])
             except SophosError as e:
                 skipped.append(t["id"]); log.warning("licenses skipped for %s: %s", t.get("name"), e); continue
+            con.execute("INSERT INTO tenant_license_items VALUES(?,?,?)", (today, t["id"], json.dumps(tlic)))
             for lic in tlic:
                 cur = (lic.get("usage") or {}).get("current") or {}
                 p = lic.get("product") or {}
@@ -122,6 +124,9 @@ def collect(api=None, full_billing=False):
         cutoff_month = cutoff[:7]
         for table in ("license_snapshots", "fw_inventory", "fw_licenses"):
             con.execute(f"DELETE FROM {table} WHERE snap_date < ?", (cutoff,))
+        # Full license lists are only needed for current end dates; keep 90 days of them
+        con.execute("DELETE FROM tenant_license_items WHERE snap_date < ?",
+                    ((dt.date.today() - dt.timedelta(days=90)).isoformat(),))
         con.execute("DELETE FROM billing_lines WHERE month < ?", (cutoff_month,))
         con.execute("DELETE FROM billing_months WHERE month < ?", (cutoff_month,))
         con.execute("DELETE FROM runs WHERE started_at < ?", (cutoff,))
