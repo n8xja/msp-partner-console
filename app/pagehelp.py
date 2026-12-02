@@ -72,6 +72,13 @@ Firewalls with a licensing problem, one row per firewall serial, most urgent fir
 5. **Stale {FLEX} subscription:** a {FLEX} subscription on a unit not seen for more than {STALE} days.
 6. **Billed, not managed in Central:** on the bill but not registered for Central management.
 
+**Two different "types"**
+
+- **Customer type** is how the customer's tenant is billed ({FLEX}, {TERM} or {TRIAL}).
+- **Firewall license** is the license on that firewall: {FLEX}, {TERM} (with its end date), {TRIAL}, or None.
+- They are independent. A {FLEX} customer can own a firewall on a {TERM} license, and the other way round.
+- **Billed for** names the products on the usage report for that serial, so you can see what the charge actually is.
+
 **What's not included**
 
 - Firewalls with no problem. A firewall that's correctly licensed doesn't appear at all.

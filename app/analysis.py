@@ -216,6 +216,19 @@ def firewall_exceptions(con):
         expired = [l for l in ls if l.get("type") == "term" and (l.get("endDate") or "") < today]
         return usage, term, trial, expired
 
+    def lic_summary(usage, term, trial, expired):
+        """The firewall's own license type, which is independent of the customer's billing type."""
+        parts = []
+        if usage:
+            parts.append(config.LABEL_FLEX)
+        if term:
+            parts.append(f"{config.LABEL_TERM} to {max(t['endDate'] for t in term)[:10]}")
+        if trial:
+            parts.append(f"{config.LABEL_TRIAL} to {max(t['endDate'] for t in trial)[:10]}")
+        if not parts and expired:
+            parts.append(f"{config.LABEL_TERM}, expired {max(e['endDate'] for e in expired)[:10]}")
+        return " + ".join(parts) or "None"
+
     snap_day = dt.date.fromisoformat(snap)
     rows = []
     for s in set(inv) | set(fwl) | set(billed):
@@ -266,7 +279,9 @@ def firewall_exceptions(con):
         if issue:
             rows.append({"Priority": prio, "Issue": issue, "Customer": cust, "Customer type": ctype,
                          "Hostname": (f or {}).get("hostname") or "", "Model": ((L.get("model") or (f or {}).get("model") or "").split("_")[0]),
-                         "Serial": s, "HA role": role, "Connected": {True: "Yes", False: "No", None: "—"}[connected],
+                         "Serial": s, "Firewall license": lic_summary(usage, term, trial, expired),
+                         "Billed for": "; ".join(dict.fromkeys(short_product(b["product_description"]) for b in B)),
+                         "HA role": role, "Connected": {True: "Yes", False: "No", None: "—"}[connected],
                          "Last seen": str(last or ""), "Billed ($/mo)": round(cost, 2), "What to do": action})
     df = pd.DataFrame(rows)
     if not df.empty:
