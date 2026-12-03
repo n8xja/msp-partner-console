@@ -66,10 +66,122 @@ Set `TENANT_API_ENABLED=false` in `.env` and run `bash start.sh`. The API contai
 
 ## Part 2: For whoever builds a tool that uses it
 
-### What you need from the console's administrator
+### Developer quick reference
 
-1. The **API key** for your tool.
-2. The location of the console folder on the server (usually `/home/<user>/msp-partner-console`), so you can mount the certificate.
+Everything a developer, or an AI assistant, needs is in this document and the `examples/tenant-api` folder. The only things you need from the console's administrator are in this checklist.
+
+**Required inputs (ask the administrator):**
+
+| Input | Why | If not given |
+|---|---|---|
+| The tool's **API key** | Every request needs it | Can't be skipped. Build and test against the stand-in server first (below) |
+| The console's **folder on the server** | To mount `api-certs/api-ca.crt` | Usually `/home/<user>/msp-partner-console` |
+| The **network name** and **API address** | Only if changed from the defaults | `partner-api` and `https://partner-console-api:8443` |
+
+Make all three **settings of your tool**, never values in its code.
+
+**The rules your tool can rely on:**
+
+- **No paging.** The whole list comes back in one response; there are no page or limit options.
+- **Order isn't guaranteed.** It's currently by display name, but sort it yourself if order matters.
+- **Match tenants by `id`,** never by name; names can change.
+- **Times have no time zone.** Dates are `YYYY-MM-DD`. Date-times are the console server's local time, `YYYY-MM-DDTHH:MM:SS`, with no time zone attached.
+- **Data changes once a day,** after the console's daily collection. Cache the list and refresh at most a few times a day. Check `/api/v1/status` before acting, and don't act on the list when `stale` is true.
+- **Compatibility promise for version 1:**
+  - Fields and options may be **added**, never removed or renamed, and existing values keep their meaning.
+  - Your tool must **ignore fields it doesn't know.**
+  - A breaking change would come as `/api/v2/…`, with `/api/v1/…` kept working in the meantime.
+- **Timeouts and retries:**
+  - Use about 5 seconds to connect and 15 seconds to read.
+  - **429:** wait the `Retry-After` seconds.
+  - **503:** the console hasn't collected yet; retry in about 5 minutes.
+  - **500** or a network error: back off and retry up to three times.
+  - **Never retry a 400, 401 or 404,** or a certificate error. These need a fix, not a retry.
+  - **Cap every wait at 5 minutes,** whatever `Retry-After` says.
+- **Security rules for your tool:**
+  - Use **https://** with `api-ca.crt`. Refuse `http://` except to `127.0.0.1` or `localhost` (the stand-in server).
+  - **Never log or print the key** or the `Authorization` header, including inside error messages.
+  - **Check a tenant ID** (letters, numbers and dashes, up to 64) before putting it in a URL.
+  - Decide "not found" from the **404 status code**, never by searching an error's text.
+- **Only GET.** Any other method returns 405.
+
+**The response envelope.** Every successful response has:
+
+| Field | Type | Notes |
+|---|---|---|
+| `apiVersion` | text | `"1"` |
+| `lastCollection` | object | `startedAt`, `finishedAt` (date-times) and `status` (`"ok"` or `"failed"`) of the most recent collection |
+| `lastSuccessfulCollection` | date-time or `null` | `null` if no collection has ever succeeded |
+| `stale` | true/false | `true` if there's been no successful collection for 48 hours |
+
+Plus `count` (a number) and `tenants` (a list) on `/tenants`, `tenant` (one object) on `/tenants/{id}`, and `tenants` (counts: `total`, `active`, `inactive`, `unreadable`) on `/status`. Errors are only `{"error": "text"}`.
+
+**Tenant fields, with types:**
+
+| Field | Type | Can be `null`? |
+|---|---|---|
+| `id` | text (UUID) | Never |
+| `name`, `displayName` | text | Never |
+| `billingType` | text: `usage`, `term` or `trial` | Never |
+| `billingTypeLabel` | text, for example `Flex` | Never |
+| `dataRegion` | text, for example `us03` | Rarely (if Sophos didn't say) |
+| `apiHost` | text (URL) | Rarely (if Sophos didn't say) |
+| `group` | text | **Yes:** when the tenant isn't in a group |
+| `active` | true/false | Never |
+| `readable` | true/false | **Yes:** always `null` for inactive tenants |
+| `firstSeen`, `lastSeen` | date | Rarely |
+
+With `?fields=`, only the fields you ask for (plus `id`) are returned.
+
+### Build and test without the real server
+
+The real API is reachable only from containers on your server's private network. To build a tool anywhere else, on a laptop or in an AI assistant's workspace, use the stand-in server in `examples/tenant-api`. It needs only Python 3.9 or later, and has nothing to install.
+
+| File | What it is |
+|---|---|
+| `sample-tenants.json` | Seven **made-up** tenants that cover every case: Flex, term and trial; two regions; a group (`Contoso Group`); one tenant Sophos won't let the console read; one inactive tenant |
+| `mock_server.py` | Answers exactly like the real API, using that sample data. A check in the repo proves they match. |
+| `client_example.py` | A complete small client that follows every rule above (HTTPS only, key never logged, capped retries, checked IDs), ready to copy |
+| `check_mock_matches_api.py` | Confirms the stand-in still matches the real API (run it after changing either) |
+
+```
+cd examples/tenant-api
+python3 mock_server.py                    # http://127.0.0.1:8099, key mpc_demo_key
+TENANT_API_URL=http://127.0.0.1:8099 TENANT_API_KEY=mpc_demo_key python3 client_example.py
+```
+
+Simulate problems with `--stale` (old data), `--failed` (the latest collection failed) or `--empty` (503 before the first collection).
+
+The stand-in differs from the real API on purpose: it uses plain HTTP on your own computer only (it answers only requests addressed to 127.0.0.1 or localhost), has one fixed, public demo key, and has no rate limits. Never point it at real data without choosing your own `--key`; it refuses to start if you try. So keep the address, the key and the certificate file as settings. The real API needs HTTPS with `api-ca.crt`.
+
+### Handoff prompt for building a tool with Claude
+
+Paste this at the start of a conversation, then describe the tool:
+
+```
+I'm building a tool that reads my Sophos Central tenant list from my MSP Partner
+Console's Tenant API, instead of calling Sophos for it. Follow API.md in the
+msp-partner-console repo exactly (https://github.com/n8xja/msp-partner-console,
+API.md and examples/tenant-api). In particular:
+- Build and test against examples/tenant-api/mock_server.py; don't guess the API.
+- Keep the API address, key and CA certificate path as settings (environment
+  variables TENANT_API_URL, TENANT_API_KEY, TENANT_API_CA), never in code.
+- In production, connect over HTTPS and trust api-ca.crt; never turn off
+  certificate checking.
+- Join the external Docker network partner-api, as in API.md's compose example.
+- Refuse http:// except to 127.0.0.1/localhost. Never log or print the key or
+  the Authorization header, even in error messages. Validate tenant IDs before
+  putting them in URLs, and decide "not found" from the 404 status code only.
+- Match tenants by id, ignore unknown fields, check /api/v1/status and refuse to
+  act on stale data, follow the retry rules (cap waits at 5 minutes; never retry
+  4xx or certificate errors), and treat readable=false tenants as ones Sophos
+  won't let us access.
+- Start from examples/tenant-api/client_example.py, which already follows these
+  rules.
+- The API is read-only; if the tool needs to call Sophos for a tenant, it needs
+  its own Sophos credential.
+[Then describe what the tool should do.]
+```
 
 ### Connect your container
 
@@ -157,7 +269,7 @@ Lists tenants. By default it returns only **active** tenants.
 |---|---|---|
 | `billingType` | `?billingType=usage` | `usage` (Flex, monthly), `term` or `trial` |
 | `region` | `?region=us03` | Sophos data region code |
-| `group` | `?group=FedComp` | Tenants in that group (not case-sensitive) |
+| `group` | `?group=Contoso%20Group` | Tenants in that group (not case-sensitive) |
 | `include` | `?include=inactive` | Also return inactive tenants |
 | `fields` | `?fields=name,billingType` | Return only these attributes (`id` is always included) |
 
@@ -196,6 +308,8 @@ One tenant, **active or inactive**, so a tool can look up an ID it stored earlie
 ---
 
 ## The attributes
+
+(Types and which can be `null` are in the developer quick reference above.)
 
 | Attribute | Meaning |
 |---|---|
