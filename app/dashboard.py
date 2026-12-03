@@ -1,5 +1,6 @@
 """Web dashboard (Streamlit). Started by the container; open it in a browser."""
 import datetime as dt
+import logging
 import time
 
 import pandas as pd
@@ -12,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import analysis, config, db, pagehelp, users  # noqa: E402
+from app import analysis, apikeys, config, db, pagehelp, tenantexport, users  # noqa: E402
 
 _icon = config.branding_file(config.BRAND_ICON)
 st.set_page_config(page_title=config.BRAND_NAME, page_icon=str(_icon) if _icon else (config.BRAND_ICON or None), layout="wide")
@@ -126,7 +127,7 @@ with st.sidebar:
     if config.BRAND_ORG:
         st.markdown(f"### {config.BRAND_ORG}")
     st.markdown(f"Signed in as **{st.session_state.user}**")
-    page = st.radio("Page", [f"{FLEX} changes", "Firewalls", "License renewals", "Trends", "Data status"], label_visibility="collapsed")
+    page = st.radio("Page", [f"{FLEX} changes", "Firewalls", "License renewals", "Trends", "Data status", "API clients"], label_visibility="collapsed")
     st.divider()
     if last_ok:
         st.caption(f"Data last collected {last_ok['finished_at'].replace('T', ' ')}")
@@ -393,7 +394,7 @@ elif page == "Trends":
     st.download_button("Download as CSV", safe_csv(v), f"trend-{first}-to-{last}.csv", "text/csv")
 
 # -------------------------------------------------------------- Data status --
-else:
+elif page == "Data status":
     st.title("Data status")
     page_help(pagehelp.data_status())
     runs = pd.read_sql("SELECT started_at, finished_at, status, message FROM runs ORDER BY id DESC LIMIT 30", con)
@@ -405,5 +406,58 @@ else:
     snaps = con.execute("SELECT COUNT(DISTINCT snap_date) n, MIN(snap_date) a, MAX(snap_date) b FROM license_snapshots").fetchone()
     st.write(f"Daily license snapshots: **{snaps['n']}** days ({snaps['a']} to {snaps['b']}). "
              f"History older than {config.RETENTION_MONTHS} months is removed automatically.")
+
+
+# --------------------------------------------------------------- API clients --
+elif page == "API clients":
+    st.title("Tenant API clients")
+    page_help(pagehelp.api_clients())
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Tenant API", "On" if config.TENANT_API_ENABLED else "Off")
+    exp_path = tenantexport.export_path()
+    if exp_path.exists():
+        exported = dt.datetime.fromtimestamp(exp_path.stat().st_mtime)
+        c2.metric("Tenant list last shared", f"{exported:%Y-%m-%d %H:%M}")
+    else:
+        c2.metric("Tenant list last shared", "Not yet")
+    rows = apikeys.clients()
+    c3.metric("Tools with a working key", sum(1 for r in rows if r["Working keys"]))
+    if not config.TENANT_API_ENABLED:
+        st.info("The Tenant API is off. To turn it on, set TENANT_API_ENABLED=true in .env and run "
+                "bash start.sh. API.md explains how other tools connect.")
+    if not rows:
+        st.info("No tools have a key yet. On the server, run: bash add-api-client.sh add TOOL-NAME")
+    else:
+        soon = [r["Tool"] for r in rows if r["Status"] == "Active" and r["Days left"] <= 30]
+        if soon:
+            st.warning("Key expires within 30 days: " + ", ".join(soon) +
+                       ". Replace it with: bash add-api-client.sh rotate TOOL-NAME")
+        df = pd.DataFrame(rows)
+
+        def shade(row):
+            c = ""
+            if row["Status"] != "Active":
+                c = "rgba(220,50,50,.18)"
+            elif row["Days left"] <= 30:
+                c = "rgba(240,150,0,.18)"
+            return [f"background-color: {c}" if c else ""] * len(row)
+        st.dataframe(df.style.apply(shade, axis=1), hide_index=True, width="stretch")
+        st.download_button("Download as CSV", safe_csv(df), "api-clients.csv", "text/csv", key="api_csv")
+        with st.expander("Revoke a tool's keys"):
+            st.write("Revoking stops every key the tool has, immediately. To give it a new key afterwards, "
+                     "run bash add-api-client.sh add TOOL-NAME on the server.")
+            active = [r["Tool"] for r in rows if r["Working keys"]]
+            if active:
+                tool = st.selectbox("Tool", active, key="api_revoke_tool")
+                sure = st.checkbox(f"Yes, stop {tool} from reading the Tenant API", key="api_revoke_sure")
+                if st.button("Revoke", type="primary", disabled=not sure, key="api_revoke_btn"):
+                    n = apikeys.revoke(tool)
+                    apikeys.audit("revoke", tool, f"keys={n} via=dashboard", who=st.session_state.get("user"))
+                    logging.getLogger("signin").warning("api keys revoked tool=%s by=%s count=%s",
+                                                        tool, st.session_state.get("user"), n)
+                    st.success(f"Revoked {n} key(s) for {tool}.")
+                    st.rerun()
+            else:
+                st.caption("No tool has a working key.")
 
 footer()

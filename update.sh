@@ -9,6 +9,10 @@ mkdir -p branding && chmod -R a+rX branding
 chmod 600 .env 2>/dev/null || true
 sudo chmod 700 data certs 2>/dev/null || true
 # --pull also fetches the latest security patches for the base images
-sudo docker compose build --pull
-sudo docker compose up -d
+. ./api-profile.sh
+prepare_api_folders
+[ -n "$API_ON" ] && check_api_network
+sudo docker compose $PROFILE build --pull
+sudo docker compose $PROFILE up -d
+[ -z "$API_ON" ] && sudo docker compose --profile api rm -sf api >/dev/null 2>&1 || true
 echo "Updated and restarted."

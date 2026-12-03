@@ -11,3 +11,6 @@ branding/*
 __pycache__/
 *.pyc
 .venv/
+# Tenant API key store, shared tenant list and certificates (server-only)
+api-data/
+api-certs/

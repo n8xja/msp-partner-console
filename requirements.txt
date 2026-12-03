@@ -3,3 +3,7 @@ requests==2.34.2
 pandas==2.3.3
 streamlit==1.67.0
 bcrypt==5.0.0
+# Tenant API (api container)
+fastapi==0.165.1
+uvicorn==0.55.0
+cryptography==51.0.0

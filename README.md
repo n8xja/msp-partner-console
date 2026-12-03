@@ -17,6 +17,11 @@ It reads your partner account through the Sophos Central API (**read-only**), ke
 | **License renewals** | Term licenses other than firewalls (endpoint, server, email, MDR and so on), one row per customer per product: end date, days left, quantity licensed and number in use, banded as expired, due within 30, 60 and 90 days, with customer filters and a CSV download. Renewed licenses replace expired ones; licenses that ended more than `LICENSE_EXPIRED_HIDE_DAYS` (60) days ago drop off. |
 | **Trends** | Monthly billing by product line and by customer over 3, 6, 12 or 24 months, with growth in green and loss in red. Optional call-outs for groups of related tenants, each with a per-tenant breakout and a **license-counts table with no prices**, both downloadable as CSV (the cost-free one is safe to send to the customer). Product renames (e.g. MDR Complete → MDR Plus) are shown as moves, not as a loss plus a gain. |
 | **Data status** | Collection history and the monthly reports stored. |
+| **API clients** | The tools on this server that read the tenant list through the optional **Tenant API**, with key expiry, last use, and a Revoke button. |
+
+**Tenant API (optional, off by default).** Other tools running in Docker on the same server can read the console's tenant list (ID, name, billing type, region, API host, group, active and readable) over HTTPS on a private Docker network, instead of each calling Sophos. It's read-only, holds no Sophos credential, and each tool has its own expiring key. See **[API.md](API.md)**.
+
+**Inactive tenants.** Tenants Sophos stops returning are kept and marked inactive. `bash purge-tenants.sh` removes long-inactive ones (365 days by default) after showing exactly what will go and asking you to type `yes`. It never removes an active tenant (or one missing for less than 30 days), backs up the database first, and keeps billing history.
 
 To see everything the console has stored about one firewall (its Central record, every license exactly as Sophos sent it, which license is treated as the base license, and its usage-report lines), run `bash show-firewall.sh SERIAL` on the server.
 

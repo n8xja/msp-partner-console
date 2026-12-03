@@ -200,3 +200,34 @@ def data_status():
   The run's message says how many were skipped; to see their names, run `sudo docker compose logs collector | grep skipped` in the project folder.
 - Sign-in activity. That's in the web container's log.
 """
+
+
+def api_clients():
+    return f"""
+**What this page shows**
+
+The tools on this server that read the tenant list through the **Tenant API**, and their keys.
+
+- Each tool has its own key, created on the server with `bash add-api-client.sh add NAME`. The key is shown once
+  and stored only as a hash, so it can't be shown again here.
+- **Expires:** keys last {config.API_KEY_LIFETIME_DAYS} days (`API_KEY_LIFETIME_DAYS`). Keys due within 30 days are
+  tinted amber; replace one with `bash add-api-client.sh rotate NAME`. The old key keeps working for
+  {config.API_KEY_OVERLAP_DAYS} days (`API_KEY_OVERLAP_DAYS`) so you can update the tool.
+- **Last used / Last IP:** when and from which container the tool last read the API (updated at most once a minute).
+- **Revoke** stops all of a tool's keys immediately.
+
+**What the API shares**
+
+Each tenant's ID, name, display name, billing type, data region, API host, group (`GROUP_PREFIXES`), whether it's
+**active** and **readable**, and its first and last seen dates. Nothing else.
+
+**What's not included**
+
+- Prices, costs, billing lines, license or firewall data. The API container can't read them at all.
+- Any Sophos credential. Tools that need to call Sophos for a tenant still need their own.
+- Tenants Sophos no longer returns are kept and marked inactive; the API leaves them out unless a tool asks for them.
+  `bash purge-tenants.sh` removes them after {config.TENANT_PURGE_AFTER_DAYS} days (`TENANT_PURGE_AFTER_DAYS`),
+  never sooner than 30.
+- Anything newer than the last collection. The API shares the list as of the last daily collection.
+"""
+

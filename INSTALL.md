@@ -382,6 +382,8 @@ You don't need to do anything day to day. Data updates itself every morning.
 | Change the name, logo, colours or labels | see CUSTOMIZING.md |
 | Let the dashboard's ports through the server's firewall | `bash open-firewall.sh` |
 | Add or change a sign-in | `bash add-user.sh name` |
+| Give another tool on this server access to the tenant list | see API.md (`bash add-api-client.sh add tool-name`) |
+| Remove long-inactive tenants (asks before removing anything) | `bash purge-tenants.sh` (add `--dry-run` to just look) |
 | Leave the server window | `exit` |
 
 ---
@@ -459,6 +461,8 @@ Paste one line at a time. Replace `8443` with your port number.
 | Your logo and icon (`branding` folder) | Only on the server | **No.** Keep the original files on your computer. |
 | Collected history (`data` folder) | Only on the server | **No.** Monthly billing reports re-download automatically, but daily license snapshots can't be recreated. If your data center already backs up this server, ask for the `msp-partner-console/data` folder to be included. |
 | Sign-ins (`data/users.json`) | Only on the server | **No.** Recreate them with step 8. |
+| Tenant API keys and shared tenant list (`api-data`) and its certificate (`api-certs`) | Only on the server | **No.** If lost, the API makes a new certificate and you issue new keys (API.md); tools then need the new `api-ca.crt` and keys. |
+| Purge backups (`data/backups`) | Only on the server | Made automatically before each purge. Delete old ones by hand when you no longer need them. |
 
 The `.gitignore` file stops your secret, settings, data, certificates and branding files from ever being uploaded to GitHub.
 

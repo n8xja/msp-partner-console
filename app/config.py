@@ -30,6 +30,15 @@ SOPHOS_CLIENT_SECRET = _env("SOPHOS_CLIENT_SECRET")
 COLLECT_HOUR = int(_env("COLLECT_HOUR", "6"))          # 0-23, server local time (TZ)
 RETENTION_MONTHS = int(_env("RETENTION_MONTHS", "24"))
 FIREWALL_STALE_DAYS = int(_env("FIREWALL_STALE_DAYS", "35"))
+
+# Tenant API (shares the tenant list with other tools on this server) and tenant purge
+API_DIR = DATA_DIR / "api"
+TENANT_API_ENABLED = _env("TENANT_API_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+TENANT_API_HOSTNAME = _env("TENANT_API_HOSTNAME", "partner-console-api").strip()
+API_KEY_LIFETIME_DAYS = int(_env("API_KEY_LIFETIME_DAYS", "365"))
+API_KEY_OVERLAP_DAYS = int(_env("API_KEY_OVERLAP_DAYS", "7"))
+API_RATE_LIMIT_PER_MINUTE = int(_env("API_RATE_LIMIT_PER_MINUTE", "60"))
+TENANT_PURGE_AFTER_DAYS = int(_env("TENANT_PURGE_AFTER_DAYS", "365"))
 # Flex products Sophos bills as one license per tenant, however many devices use them
 # (matched case-insensitively against the product name; separate several with ;)
 ONE_PER_TENANT_PRODUCTS = [p.strip() for p in _env("ONE_PER_TENANT_PRODUCTS", "Endpoint for Legacy Platforms").split(";") if p.strip()]

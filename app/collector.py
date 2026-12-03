@@ -10,7 +10,7 @@ import logging
 import sys
 import time
 
-from . import config, db
+from . import config, db, tenantexport
 from .sophos import Sophos, SophosError
 
 log = logging.getLogger("collector")
@@ -43,10 +43,19 @@ def collect(api=None, full_billing=False):
 
         # 1. Tenants
         tenants = api.tenants()
+        # Upsert keeps first_seen; tenants Sophos no longer returns are kept and marked inactive
         con.executemany(
-            "INSERT OR REPLACE INTO tenants(id,name,billing_type,api_host,data_region,updated_at) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO tenants(id,name,billing_type,api_host,data_region,updated_at,first_seen,active,readable,sophos_name) "
+            "VALUES(?,?,?,?,?,?,?,1,1,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, "
+            "billing_type=excluded.billing_type, api_host=excluded.api_host, data_region=excluded.data_region, "
+            "updated_at=excluded.updated_at, first_seen=COALESCE(tenants.first_seen, excluded.first_seen), "
+            "active=1, sophos_name=excluded.sophos_name",
             [(t["id"], " ".join((t.get("showAs") or t.get("name") or "").split()), t.get("billingType"),
-              t.get("apiHost"), t.get("dataRegion"), now()) for t in tenants])
+              t.get("apiHost"), t.get("dataRegion"), now(), today,
+              " ".join((t.get("name") or "").split())) for t in tenants])
+        if tenants:  # an empty list is never trusted to mean "every customer left"
+            ids = [t["id"] for t in tenants]
+            con.execute(f"UPDATE tenants SET active=0 WHERE id NOT IN ({','.join('?' * len(ids))})", ids)
         con.commit()
         log.info("tenants: %d", len(tenants))
 
@@ -70,6 +79,8 @@ def collect(api=None, full_billing=False):
                     (today, t["id"], p.get("code"), p.get("name"), lic.get("type"), cur.get("count") or 0))
                 n += 1
             time.sleep(0.2)
+        con.executemany("UPDATE tenants SET readable=? WHERE id=?",
+                        [(0 if t["id"] in skipped else 1, t["id"]) for t in tenants])
         con.commit()
         log.info("license rows: %d", n)
 
@@ -135,14 +146,24 @@ def collect(api=None, full_billing=False):
                     (now(), "ok", f"{len(tenants)} tenants" + (f", {len(skipped)} tenant calls skipped (see log)" if skipped else ""), run_id))
         con.commit()
         log.info("collection finished")
+        _export(con)
     except Exception as e:  # record the failure so the dashboard can show it
         log.exception("collection failed")
         con.execute("UPDATE runs SET finished_at=?, status=?, message=? WHERE id=?",
                     (now(), "failed", str(e)[:500], run_id))
         con.commit()
+        _export(con)  # so the API reports the failed collection
         raise
     finally:
         con.close()
+
+
+def _export(con):
+    """Refresh the tenant file the Tenant API serves. Never stops a collection."""
+    try:
+        tenantexport.write(con)
+    except Exception:
+        log.exception("could not write the tenant export for the API")
 
 
 def collected_today():

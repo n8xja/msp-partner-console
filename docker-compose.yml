@@ -19,6 +19,8 @@ services:
     cap_drop: [ALL]
     volumes:
       - ./data:/data:z
+      # The tenant list shared with the Tenant API (a separate top-level folder)
+      - ./api-data:/data/api:z
     restart: unless-stopped
 
   # The web dashboard. Not reachable directly; only through the https proxy below.
@@ -33,9 +35,40 @@ services:
       SOPHOS_CLIENT_SECRET: ""
     volumes:
       - ./data:/data:z
+      - ./api-data:/data/api:z
       - ./branding:/branding:ro,z
     expose:
       - "8501"
+    restart: unless-stopped
+
+  # Tenant API: shares the tenant list with other tools on this server (read-only).
+  # Only runs when TENANT_API_ENABLED=true in .env (start.sh turns on the "api" profile).
+  # It sees only api-data (the tenant file and its key store) and api-certs, and holds no Sophos secret.
+  # It is reachable only from containers on the private partner-api network: no server port.
+  api:
+    build: .
+    command: ["python", "-m", "app.apiserver"]
+    profiles: ["api"]
+    # Only the settings it needs; deliberately NOT env_file, so no Sophos secret reaches it
+    environment:
+      TZ: ${TZ:-UTC}
+      TENANT_API_ENABLED: ${TENANT_API_ENABLED:-false}
+      TENANT_API_HOSTNAME: ${TENANT_API_HOSTNAME:-partner-console-api}
+      API_RATE_LIMIT_PER_MINUTE: ${API_RATE_LIMIT_PER_MINUTE:-60}
+      GROUP_PREFIXES: ${GROUP_PREFIXES:-}
+      LABEL_FLEX: ${LABEL_FLEX:-Flex}
+      LABEL_TERM: ${LABEL_TERM:-Term}
+      LABEL_TRIAL: ${LABEL_TRIAL:-Trial}
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    volumes:
+      - ./api-data:/data/api:z
+      - ./api-certs:/certs/api:z
+    networks:
+      partner-api:
+        aliases: ["${TENANT_API_HOSTNAME:-partner-console-api}"]
     restart: unless-stopped
 
   # Encrypts the web traffic (https). Makes its own certificate on first start.
@@ -54,3 +87,10 @@ services:
     depends_on:
       - web
     restart: unless-stopped
+
+networks:
+  # Private network for the Tenant API. Other projects join it as an external network
+  # (see API.md). "internal" means nothing on it can reach the internet.
+  partner-api:
+    name: ${TENANT_API_NETWORK:-partner-api}
+    internal: true
