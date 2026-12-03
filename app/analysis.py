@@ -115,7 +115,7 @@ def flex_changes(con):
     rows = []
 
     # --- users / servers / other per-tenant products (Flex tenants)
-    billed, price, prices_by_code = defaultdict(float), {}, defaultdict(list)
+    billed, price, prices_by_code, bdesc = defaultdict(float), {}, defaultdict(list), {}
     for l in lines:
         if l["serial"] in fw_serials or l["product_code"] not in lic_codes or l["account_id"] not in flex_ids:
             continue
@@ -123,6 +123,7 @@ def flex_changes(con):
         billed[k] += l["quantity"]
         price[k] = l["unit_price"]
         prices_by_code[l["product_code"]].append(l["unit_price"])
+        bdesc[l["product_code"]] = l["product_description"]
     live, pname = {}, {}
     for r in con.execute("SELECT * FROM license_snapshots WHERE snap_date=? AND license_type='usage'", (snap,)):
         if r["tenant_id"] in flex_ids:
@@ -130,14 +131,19 @@ def flex_changes(con):
             pname[r["product_code"]] = r["product_name"]
     for k in set(billed) | {k for k, v in live.items() if v > 0}:
         bq, lq = billed.get(k, 0), live.get(k, 0)
+        tid, code = k
+        note = ""
+        if config.one_per_tenant(pname.get(code), bdesc.get(code)):
+            # Billed as one license per tenant however many devices use it
+            note = f"Billed once per tenant ({lq:g} in use)" if lq > 1 else ""
+            lq = 1 if lq > 0 else 0
         if bq == lq:
             continue
-        tid, code = k
         p = price.get(k) or (statistics.median(prices_by_code[code]) if prices_by_code[code] else None)
         rows.append(dict(Customer=customer_name(tn, tid, None), Type=customer_type(tn, tid), Category="Users & servers",
                          Product=" ".join((pname.get(code) or code).split()), Billed=bq, Live=lq,
                          UnitPrice=p, Basis="Customer's price on report" if k in price else
-                         ("Estimate (typical price)" if p else "No price found"), Note=""))
+                         ("Estimate (typical price)" if p else "No price found"), Note=note))
 
     # --- firewalls (matched by serial, whatever the tenant's billing type)
     if fsnap:

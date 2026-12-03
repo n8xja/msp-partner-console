@@ -31,6 +31,8 @@ def flex_changes():
 - **{TERM}** and **{TRIAL}** customers' users and servers. They aren't billed monthly. Their firewalls do appear
   if they carry a {FLEX} subscription.
 - Firewall **term** licenses and base licenses. They are prepaid, so they never change the monthly bill.
+- Extra devices on products Sophos bills **once per tenant** ({", ".join(config.ONE_PER_TENANT_PRODUCTS) or "none set"};
+  `ONE_PER_TENANT_PRODUCTS`). These count as 1 live whenever any are in use; the Note shows the real device count.
 - Products on the usage report that Central doesn't give a live count for. These can't be compared, so they're left off.
 - The current month's report. Sophos publishes it after the month ends.
 

@@ -30,6 +30,15 @@ SOPHOS_CLIENT_SECRET = _env("SOPHOS_CLIENT_SECRET")
 COLLECT_HOUR = int(_env("COLLECT_HOUR", "6"))          # 0-23, server local time (TZ)
 RETENTION_MONTHS = int(_env("RETENTION_MONTHS", "24"))
 FIREWALL_STALE_DAYS = int(_env("FIREWALL_STALE_DAYS", "35"))
+# Flex products Sophos bills as one license per tenant, however many devices use them
+# (matched case-insensitively against the product name; separate several with ;)
+ONE_PER_TENANT_PRODUCTS = [p.strip() for p in _env("ONE_PER_TENANT_PRODUCTS", "Endpoint for Legacy Platforms").split(";") if p.strip()]
+
+
+def one_per_tenant(*names):
+    """True if any of these product names is billed once per tenant (ONE_PER_TENANT_PRODUCTS)."""
+    text = " ".join(n or "" for n in names).lower()
+    return any(p.lower() in text for p in ONE_PER_TENANT_PRODUCTS)
 FIREWALL_RENEWAL_WINDOW_DAYS = int(_env("FIREWALL_RENEWAL_WINDOW_DAYS", "90"))
 FIREWALL_EXPIRED_HIDE_DAYS = int(_env("FIREWALL_EXPIRED_HIDE_DAYS", "60"))
 LICENSE_RENEWAL_WINDOW_DAYS = int(_env("LICENSE_RENEWAL_WINDOW_DAYS", "90"))
