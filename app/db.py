@@ -66,6 +66,7 @@ _TENANT_COLUMNS = {
     "active": "INTEGER",        # 1 = returned by Sophos on the latest successful collection
     "readable": "INTEGER",      # 0 = Sophos refused access to this tenant on the latest collection
     "sophos_name": "TEXT",      # the tenant's own name in Sophos ('name' holds the show-as name)
+    "product_codes": "TEXT",    # JSON list of Sophos product codes on the tenant list; NULL = not collected yet
 }
 
 

@@ -11,7 +11,8 @@ Differences from the real API, on purpose:
 - Plain HTTP on this computer only (127.0.0.1). The real API is HTTPS on a private Docker network;
   your tool must trust api-ca.crt there (see API.md). Keep the address and CA file as settings.
 - One fixed demo key, no rate limits, no failed-attempt blocking.
-- Simulate problems with --stale (old data), --failed (last collection failed), --empty (503).
+- Simulate problems with --stale (old data), --failed (last collection failed), --empty (503), or
+  --no-product-codes (a console that hasn't collected since it was updated to share productCodes).
 """
 import argparse
 import datetime as dt
@@ -24,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 API_VERSION = "1"
 FIELDS = ("id", "name", "displayName", "billingType", "dataRegion", "apiHost", "active", "readable",
-          "firstSeen", "lastSeen", "billingTypeLabel", "group")
+          "firstSeen", "lastSeen", "billingTypeLabel", "group", "productCodes")
 LABELS = {"usage": "Flex", "term": "Term", "trial": "Trial"}
 TENANT_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 REGION_RE = re.compile(r"^[a-z0-9]{2,8}$")
@@ -45,7 +46,12 @@ def make_handler(data, key, groups, port=None):
 
     def shape(t, fields):
         full = dict(t, billingTypeLabel=LABELS.get(t.get("billingType"), t.get("billingType")), group=group_of(t))
-        return {k: full.get(k) for k in fields}
+        # productCodes is left out, never null, if a tenant has none recorded (a console not yet collected
+        # since it was updated); tools must handle the field being missing
+        codes = t.get("productCodes")
+        if not (isinstance(codes, list) and all(isinstance(c, str) for c in codes)):
+            full.pop("productCodes", None)
+        return {k: full.get(k) for k in fields if k != "productCodes" or k in full}
 
     def meta():
         last_ok, stale = data.get("lastSuccessfulCollection"), True
@@ -155,6 +161,8 @@ def main():
     p.add_argument("--stale", action="store_true", help="pretend the last success was 3 days ago")
     p.add_argument("--failed", action="store_true", help="pretend the latest collection failed")
     p.add_argument("--empty", action="store_true", help="pretend no collection has finished (503)")
+    p.add_argument("--no-product-codes", action="store_true",
+                   help="leave productCodes out, like a console not yet collected since it was updated")
     a = p.parse_args()
     if Path(a.data).resolve() != (here / "sample-tenants.json").resolve() and a.key == "mpc_demo_key":
         p.error("with your own --data, also choose your own --key (the demo key is public)")
@@ -171,6 +179,9 @@ def main():
                                   "finishedAt": (now - dt.timedelta(minutes=50)).isoformat(), "status": "failed"}
     if a.empty:
         data["tenants"] = None
+    if a.no_product_codes:
+        for t in data["tenants"] or []:
+            t.pop("productCodes", None)
     groups = [g.strip() for g in a.groups.split(",") if g.strip()]
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(data, a.key, groups, a.port))
     print(f"Mock Tenant API on http://127.0.0.1:{a.port}  (key: {a.key})  Ctrl+C to stop")

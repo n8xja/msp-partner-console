@@ -14,6 +14,31 @@ from . import config, db, tenantexport
 from .sophos import Sophos, SophosError
 
 log = logging.getLogger("collector")
+MAX_PRODUCTS = 200  # more than any real tenant has; stops an odd response from bloating the export
+
+
+def product_codes(tenant):
+    """The tenant's Sophos product codes from the tenant list (products[].code), as a JSON list:
+    upper-case, de-duplicated and sorted. No products listed gives "[]". Anything that doesn't look
+    like a product code is left out. If Sophos sends something that isn't a list, the codes are
+    unknown: None (stored as NULL, so the API leaves the field out rather than saying "none")."""
+    products = tenant.get("products")
+    if products is None:
+        return "[]"
+    if not isinstance(products, list):
+        log.warning("tenant %s: products is not a list; product codes left unknown", tenant.get("id"))
+        return None
+    codes, dropped = set(), 0
+    for p in products[:MAX_PRODUCTS]:
+        code = tenantexport.clean_code(p.get("code") if isinstance(p, dict) else None)
+        if code:
+            codes.add(code)
+        else:
+            dropped += 1
+    if dropped or len(products) > MAX_PRODUCTS:
+        log.warning("tenant %s: %d product entries without a valid code were left out",
+                    tenant.get("id"), dropped + max(0, len(products) - MAX_PRODUCTS))
+    return json.dumps(sorted(codes))
 
 
 def now():
@@ -45,17 +70,21 @@ def collect(api=None, full_billing=False):
         tenants = api.tenants()
         # Upsert keeps first_seen; tenants Sophos no longer returns are kept and marked inactive
         con.executemany(
-            "INSERT INTO tenants(id,name,billing_type,api_host,data_region,updated_at,first_seen,active,readable,sophos_name) "
-            "VALUES(?,?,?,?,?,?,?,1,1,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, "
+            "INSERT INTO tenants(id,name,billing_type,api_host,data_region,updated_at,first_seen,active,readable,"
+            "sophos_name,product_codes) "
+            "VALUES(?,?,?,?,?,?,?,1,1,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, "
             "billing_type=excluded.billing_type, api_host=excluded.api_host, data_region=excluded.data_region, "
             "updated_at=excluded.updated_at, first_seen=COALESCE(tenants.first_seen, excluded.first_seen), "
-            "active=1, sophos_name=excluded.sophos_name",
+            "active=1, sophos_name=excluded.sophos_name, product_codes=excluded.product_codes",
             [(t["id"], " ".join((t.get("showAs") or t.get("name") or "").split()), t.get("billingType"),
               t.get("apiHost"), t.get("dataRegion"), now(), today,
-              " ".join((t.get("name") or "").split())) for t in tenants])
+              " ".join((t.get("name") or "").split()), product_codes(t)) for t in tenants])
         if tenants:  # an empty list is never trusted to mean "every customer left"
             ids = [t["id"] for t in tenants]
-            con.execute(f"UPDATE tenants SET active=0 WHERE id NOT IN ({','.join('?' * len(ids))})", ids)
+            # Inactive tenants keep no product codes: Sophos no longer lists them, so the old codes
+            # can't be trusted to describe what the customer has now.
+            con.execute(f"UPDATE tenants SET active=0, product_codes='[]' "
+                        f"WHERE id NOT IN ({','.join('?' * len(ids))})", ids)
         con.commit()
         log.info("tenants: %d", len(tenants))
 
