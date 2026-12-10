@@ -1,7 +1,7 @@
 # Pinned versions. Dependabot (.github/dependabot.yml) proposes updates.
 requests==2.34.2
 pandas==2.3.3
-streamlit==1.67.0
+streamlit==1.68.0
 bcrypt==5.0.0
 # Tenant API (api container)
 fastapi==0.165.1
