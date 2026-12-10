@@ -6,4 +6,4 @@ bcrypt==5.0.0
 # Tenant API (api container)
 fastapi==0.165.1
 uvicorn==0.55.0
-cryptography==51.0.0
+cryptography==51.0.1
