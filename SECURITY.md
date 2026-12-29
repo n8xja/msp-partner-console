@@ -20,7 +20,7 @@ Never paste API credentials, `.env` contents, database files or logs containing 
 - **Tenant API (optional, off by default).**
   - Reachable only from containers attached to a private, internal Docker network. It has no port on the server, and the network has no internet access.
   - HTTPS with a certificate from a small certificate authority unique to each installation. Clients trust that certificate rather than switching checking off.
-  - The API container gets none of the settings file's secrets. It can read only the tenant file the collector writes (ID, names, billing type, region, API host, active, readable, dates) and its own key store. It can't see billing data, prices or credentials, and has no endpoint that changes anything.
+  - The API container gets none of the settings file's secrets. It can read only the tenant file the collector writes (ID, names, billing type, region, API host, active, readable, dates, and product codes without counts or prices) and its own key store. It can't see billing data, prices or credentials, and has no endpoint that changes anything.
   - One key per tool, shown once, stored only as a SHA-256 hash, compared in constant time, expiring after 365 days, and revocable at once.
   - Per-key rate limits, and callers with repeated failed keys are blocked for a minute.
   - Every request is logged with the tool's name, never its key. The container runs with a read-only file system.

@@ -219,11 +219,12 @@ The tools on this server that read the tenant list through the **Tenant API**, a
 **What the API shares**
 
 Each tenant's ID, name, display name, billing type, data region, API host, group (`GROUP_PREFIXES`), whether it's
-**active** and **readable**, and its first and last seen dates. Nothing else.
+**active** and **readable**, its first and last seen dates, and the codes of the Sophos products it has (for
+example `XDR-MSP`; codes only). Nothing else.
 
 **What's not included**
 
-- Prices, costs, billing lines, license or firewall data. The API container can't read them at all.
+- Prices, costs, billing lines, license counts or dates, or firewall data. The API container can't read them at all.
 - Any Sophos credential. Tools that need to call Sophos for a tenant still need their own.
 - Tenants Sophos no longer returns are kept and marked inactive; the API leaves them out unless a tool asks for them.
   `bash purge-tenants.sh` removes them after {config.TENANT_PURGE_AFTER_DAYS} days (`TENANT_PURGE_AFTER_DAYS`),

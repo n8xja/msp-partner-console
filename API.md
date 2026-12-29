@@ -8,7 +8,7 @@ The Tenant API lets **other tools running in Docker on the same server** read th
 - **One key per tool,** each with an expiry date, and revocable at any time.
 - **Off until you turn it on.**
 
-It shares only these facts about each tenant: ID, name, display name, billing type, data region, API host, group, whether it's active and readable, and when it was first and last seen. It never shares prices, billing, license or firewall data, or any Sophos credential. The API container can't even read them.
+It shares only these facts about each tenant: ID, name, display name, billing type, data region, API host, group, whether it's active and readable, when it was first and last seen, and the codes of the Sophos products it has (for example `XDR-MSP`). It never shares prices, billing, license counts or dates, firewall data, or any Sophos credential. The API container can't even read them.
 
 ---
 
@@ -130,8 +130,11 @@ Plus `count` (a number) and `tenants` (a list) on `/tenants`, `tenant` (one obje
 | `active` | true/false | Never |
 | `readable` | true/false | **Yes:** always `null` for inactive tenants |
 | `firstSeen`, `lastSeen` | date | Rarely |
+| `productCodes` | list of text, for example `["MDR-BUNDLE-MSP", "XDR-MSP"]` | **Never.** An empty list `[]` when there are none, and for inactive tenants. **The field can be missing** (see below) |
 
 With `?fields=`, only the fields you ask for (plus `id`) are returned.
+
+**`productCodes` can be missing** from a tenant until the console's first collection after it was updated to a version that shares it, or if Sophos sent product data the console couldn't read (it was added to version 1 under the "fields may be added" rule). Missing means "not known yet", which isn't the same as `[]` ("none"). Your tool must handle both, for example by keeping its own rule or last known answer until the field appears.
 
 ### Build and test without the real server
 
@@ -139,7 +142,7 @@ The real API is reachable only from containers on your server's private network.
 
 | File | What it is |
 |---|---|
-| `sample-tenants.json` | Seven **made-up** tenants that cover every case: Flex, term and trial; two regions; a group (`Contoso Group`); one tenant Sophos won't let the console read; one inactive tenant |
+| `sample-tenants.json` | Seven **made-up** tenants that cover every case: Flex, term and trial; two regions; a group (`Contoso Group`); one tenant Sophos won't let the console read; one inactive tenant; product codes, including an active tenant with none |
 | `mock_server.py` | Answers exactly like the real API, using that sample data. A check in the repo proves they match. |
 | `client_example.py` | A complete small client that follows every rule above (HTTPS only, key never logged, capped retries, checked IDs), ready to copy |
 | `check_mock_matches_api.py` | Confirms the stand-in still matches the real API (run it after changing either) |
@@ -150,7 +153,7 @@ python3 mock_server.py                    # http://127.0.0.1:8099, key mpc_demo_
 TENANT_API_URL=http://127.0.0.1:8099 TENANT_API_KEY=mpc_demo_key python3 client_example.py
 ```
 
-Simulate problems with `--stale` (old data), `--failed` (the latest collection failed) or `--empty` (503 before the first collection).
+Simulate problems with `--stale` (old data), `--failed` (the latest collection failed), `--empty` (503 before the first collection) or `--no-product-codes` (`productCodes` missing, as from a console not yet collected since it was updated).
 
 The stand-in differs from the real API on purpose: it uses plain HTTP on your own computer only (it answers only requests addressed to 127.0.0.1 or localhost), has one fixed, public demo key, and has no rate limits. Never point it at real data without choosing your own `--key`; it refuses to start if you try. So keep the address, the key and the certificate file as settings. The real API needs HTTPS with `api-ca.crt`.
 
@@ -175,7 +178,8 @@ API.md and examples/tenant-api). In particular:
 - Match tenants by id, ignore unknown fields, check /api/v1/status and refuse to
   act on stale data, follow the retry rules (cap waits at 5 minutes; never retry
   4xx or certificate errors), and treat readable=false tenants as ones Sophos
-  won't let us access.
+  won't let us access. Handle productCodes being missing (not known yet) as
+  different from an empty list (none).
 - Start from examples/tenant-api/client_example.py, which already follows these
   rules.
 - The API is read-only; if the tool needs to call Sophos for a tenant, it needs
@@ -271,7 +275,7 @@ Lists tenants. By default it returns only **active** tenants.
 | `region` | `?region=us03` | Sophos data region code |
 | `group` | `?group=Contoso%20Group` | Tenants in that group (not case-sensitive) |
 | `include` | `?include=inactive` | Also return inactive tenants |
-| `fields` | `?fields=name,billingType` | Return only these attributes (`id` is always included) |
+| `fields` | `?fields=name,billingType` | Return only these attributes (`id` is always included), for example `?fields=productCodes` |
 
 Options can be combined: `?billingType=usage&region=us03`.
 
@@ -295,7 +299,8 @@ Options can be combined: `?billingType=usage&region=us03`.
       "active": true,
       "readable": true,
       "firstSeen": "2025-02-14",
-      "lastSeen": "2026-12-03"
+      "lastSeen": "2026-12-03",
+      "productCodes": ["EDR-MSP", "XDR-MSP"]
     }
   ]
 }
@@ -324,10 +329,11 @@ One tenant, **active or inactive**, so a tool can look up an ID it stored earlie
 | `active` | `true` if Sophos returned this tenant on the latest successful collection. `false` means Sophos no longer lists it (for example, the customer left). |
 | `readable` | `false` if Sophos refused the console access to this tenant on the latest collection (for example, the customer turned off partner access); your tool will probably be refused too. `null` for inactive tenants. |
 | `firstSeen` / `lastSeen` | First and most recent dates the console saw the tenant. |
+| `productCodes` | The Sophos product codes on the tenant, from Sophos's partner tenant list (`products[].code`): upper-case, sorted, each listed once. Only the codes: no counts, prices, license types or dates. As of the last collection. Empty for inactive tenants, because Sophos no longer lists them. |
 
 **Tenants are never removed silently.** A tenant Sophos stops returning is marked `active: false` and stays available by ID. The console's administrator may purge long-inactive tenants (by default after 365 days, and never sooner than 30), after which their ID returns `404`.
 
-**What the API doesn't give you:** prices, costs, billing, licenses or firewalls, and no Sophos credentials. If your tool needs to call Sophos for a tenant (for example to read its endpoints), it needs its own Sophos API credential; use `apiHost` and `id` from here.
+**What the API doesn't give you:** prices, costs, billing, license counts or dates (only the product codes), or firewalls, and no Sophos credentials. If your tool needs to call Sophos for a tenant (for example to read its endpoints), it needs its own Sophos API credential; use `apiHost` and `id` from here.
 
 ---
 

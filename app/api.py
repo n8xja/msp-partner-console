@@ -20,7 +20,7 @@ from . import apikeys, config, tenantexport
 
 API_VERSION = "1"
 log = logging.getLogger("api")
-FIELDS = tenantexport.FIELDS + ("billingTypeLabel", "group")
+FIELDS = tuple(f for f in tenantexport.FIELDS if f != "productCodes") + ("billingTypeLabel", "group", "productCodes")
 BILLING_TYPES = {"usage": config.LABEL_FLEX, "term": config.LABEL_TERM, "trial": config.LABEL_TRIAL}
 TENANT_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 REGION_RE = re.compile(r"^[a-z0-9]{2,8}$")
@@ -139,7 +139,11 @@ def _shape(t, fields):
     full = dict(t)
     full["billingTypeLabel"] = BILLING_TYPES.get(t.get("billingType"), t.get("billingType"))
     full["group"] = _group(t)
-    return {k: full.get(k) for k in fields}
+    # productCodes is left out (never null) when the export doesn't have it yet: see tenantexport._codes
+    codes = t.get("productCodes")
+    if not (isinstance(codes, list) and all(isinstance(c, str) for c in codes)):
+        full.pop("productCodes", None)
+    return {k: full.get(k) for k in fields if k != "productCodes" or k in full}
 
 
 def _meta(data):
